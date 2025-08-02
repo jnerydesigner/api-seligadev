@@ -1,0 +1,88 @@
+<div class="bg-white rounded-lg shadow p-6">
+    <h2 class="text-lg font-semibold mb-1">{{message}}</h2>
+    <p class="text-sm text-gray-500 mb-6">Cadastre um novo produto para o catálogo.</p>
+
+    <form id="createForm" class="space-y-5">
+        <div>
+            <label for="name" class="block text-sm font-medium text-gray-700">Nome</label>
+            <input type="text" id="name" name="name" required
+                class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm">
+        </div>
+
+        <div>
+            <label for="price" class="block text-sm font-medium text-gray-700">Preço (R$)</label>
+            <input type="number" step="0.01" id="price" name="price" required
+                class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm">
+        </div>
+
+        <div>
+            <label for="productUrl" class="block text-sm font-medium text-gray-700">URL do Produto</label>
+            <input type="url" id="productUrl" name="productUrl" required
+                class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm">
+        </div>
+
+        <div>
+            <label for="imageUrl" class="block text-sm font-medium text-gray-700">URL da Imagem</label>
+            <input type="url" id="imageUrl" name="imageUrl" required
+                class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm">
+        </div>
+
+        <div class="pt-2">
+            <button type="submit"
+                class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
+                Salvar
+            </button>
+        </div>
+    </form>
+
+    <div id="responseWrapper" class="mt-6 hidden">
+        <p id="responseMsg" class="text-sm"></p>
+    </div>
+</div>
+
+{{> footer}}
+
+<script>
+    const form = document.getElementById('createForm');
+    const wrapper = document.getElementById('responseWrapper');
+    const msg = document.getElementById('responseMsg');
+
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const data = {
+            name: document.getElementById('name').value.trim(),
+            price: parseFloat(document.getElementById('price').value),
+            productUrl: document.getElementById('productUrl').value.trim(),
+            imageUrl: document.getElementById('imageUrl').value.trim()
+        };
+
+        wrapper.classList.add('hidden');
+        msg.textContent = '';
+
+        try {
+            const res = await fetch('/api/setup', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+
+            const json = await res.json();
+
+            wrapper.classList.remove('hidden');
+            if (res.ok) {
+                msg.textContent = json.message || 'Registro inserido com sucesso!';
+                msg.className = 'text-sm text-green-600';
+                form.reset();
+            } else {
+                msg.textContent = json.message || 'Erro ao salvar registro.';
+                msg.className = 'text-sm text-red-600';
+            }
+        } catch (err) {
+            wrapper.classList.remove('hidden');
+            msg.textContent = 'Falha na comunicação com o servidor.';
+            msg.className = 'text-sm text-red-600';
+        }
+    });
+</script>
+
