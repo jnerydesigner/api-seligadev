@@ -2,33 +2,32 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
-import { NestExpressApplication } from '@nestjs/platform-express';
-import { join } from 'path';
-import { engine } from 'express-handlebars';
+import { Transport } from '@nestjs/microservices';
+import { env } from './common/environment';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  const config = new ConfigService();
-  const logger = new Logger();
+  const app = await NestFactory.create(AppModule);
+  const config = app.get(ConfigService);
+  const logger = new Logger('Bootstrap');
+
+  app.enableCors({ origin: '*' });
+
   const PORT = config.get<number>('SERVER_PORT', 3000);
-  app.enableCors({
-    origin: '*',
+
+  app.connectMicroservice({
+    transport: Transport.RMQ,
+    options: {
+      urls: ['amqp://localhost:5672'],
+      queue: env.MESSAGE_IMAGE_SEND_S3_QUEUE,
+      queueOptions: { durable: true },
+      noAck: false,
+    },
   });
 
-  app.engine(
-    'hbs',
-    engine({
-      extname: '.hbs',
-      layoutsDir: join(process.cwd(), 'src', 'views', 'layouts'),
-      defaultLayout: 'layout', // layout.hbs
-      partialsDir: join(process.cwd(), 'src', 'views', 'partials'),
-      helpers: {
-        year: () => new Date().getFullYear(),
-      },
-    }),
-  );
-  await app.listen(PORT, () => {
-    logger.log(`Server running in port: ${PORT}`);
-  });
+  await app.startAllMicroservices();
+  await app.listen(PORT);
+
+  logger.log(`HTTP Server running on port: ${PORT} and Microservice listening`);
 }
+
 bootstrap();

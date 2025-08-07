@@ -7,18 +7,17 @@ import { PrismaService } from '@/database/prisma.service';
 
 import { HttpExtModule } from '@/http/http-ext.module';
 import { RabbitmqModule } from '@/rabbitmq/rabbitmq.module';
-import { RabbitMQChannelProvider } from '@/rabbitmq/rabbitmq.provider';
 import { ImageWorkerService } from './image-worker.service';
+import { ImageWorkerController } from './image-worker.controller';
 
 @Module({
   imports: [HttpExtModule, RabbitmqModule],
-  controllers: [UploadController],
+  controllers: [UploadController, ImageWorkerController],
   providers: [
     UploadService,
     AwsConfigService,
     AwsService,
     PrismaService,
-    RabbitMQChannelProvider,
     ImageWorkerService,
   ],
 })

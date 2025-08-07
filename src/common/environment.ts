@@ -9,6 +9,8 @@ export const envSchema = z.object({
   AWS_REGION: z.string(),
   AWS_BUCKET_NAME: z.string(),
   MESSAGE_IMAGE_CREATE_QUEUE: z.string(),
+  MESSAGE_IMAGE_SEND_S3_QUEUE: z.string(),
+  MESSAGE_IMAGE_SEND_S3_CHANNEL: z.string(),
 });
 
 const env = envSchema.parse(process.env);

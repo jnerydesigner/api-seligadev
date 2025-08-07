@@ -10,16 +10,22 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express/multer/interceptors/file.interceptor';
-import { UploadService } from './upload.service';
 import { Response } from 'express';
-import { CreateImageDto } from './create-image.dto';
-import { env } from '@/common/environment';
 import * as path from 'path';
 import { createReadStream } from 'fs';
 
+import { UploadService } from './upload.service';
+import { CreateImageDto } from './create-image.dto';
+import { env } from '@/common/environment';
+import { RabbitmqProducerService } from '@/rabbitmq/rabbitmq-producer.service';
+
 @Controller('upload')
 export class UploadController {
-  constructor(private readonly uploadService: UploadService) {}
+  constructor(
+    private readonly uploadService: UploadService,
+    private readonly rabbitmqProducerService: RabbitmqProducerService,
+  ) {}
+
   @Post('file')
   @UseInterceptors(FileInterceptor('file'))
   async upload(
@@ -35,56 +41,40 @@ export class UploadController {
     @Body() createImageDto: CreateImageDto,
     @Res() res: Response,
     @Query()
-    imagePicsum: {
-      imagePicsumId: string;
-    },
+    imagePicsum: { imagePicsumId: string; fill: string; fillFont: string },
   ) {
-    let nameImage = '';
-    if (!createImageDto.nameImage || createImageDto.nameImage === undefined) {
-      nameImage = 'no-name-image';
-    } else {
-      nameImage = createImageDto.nameImage;
-    }
+    const nameImage = createImageDto.nameImage ?? 'no-name-image';
     const image = await this.uploadService.generateImage(
       createImageDto.title,
       nameImage,
       parseInt(imagePicsum.imagePicsumId),
+      imagePicsum.fill,
+      imagePicsum.fillFont,
     );
     res.setHeader('Content-Disposition', 'attachment; filename=thumbnail.png');
     res.send(image);
   }
 
-  @Post('generate/create-queue')
-  async createImageQueue(
+  @Post('generate/queue')
+  generateImageQueued(
     @Body() createImageDto: CreateImageDto,
-    @Query() imagePicsum: { imagePicsumId: string },
+    @Query()
+    imagePicsum: { imagePicsumId: string; fill: string; fillFont: string },
   ) {
-    const nameImage =
-      !createImageDto.nameImage || createImageDto.nameImage === undefined
-        ? 'no-name-image'
-        : createImageDto.nameImage;
-
-    return this.uploadService.generateImage(
-      createImageDto.title,
-      nameImage,
-      parseInt(imagePicsum.imagePicsumId),
-    );
-  }
-
-  @Post('enqueue')
-  enqueueImageGeneration(
-    @Body() createImageDto: CreateImageDto,
-    @Query() imagePicsum: { imagePicsumId: string },
-  ) {
+    const { fill, fillFont, imagePicsumId } = imagePicsum;
     const nameImage = createImageDto.nameImage ?? 'no-name-image';
 
-    this.uploadService.sendToQueue(env.MESSAGE_IMAGE_CREATE_QUEUE, {
+    const payload = {
       title: createImageDto.title,
       nameImage,
-      imagePicsumId: parseInt(imagePicsum.imagePicsumId),
-    });
+      imagePicsumId: parseInt(imagePicsumId),
+      fill,
+      fillFont,
+    };
 
-    return { status: 'queued' };
+    this.rabbitmqProducerService.emit(env.MESSAGE_IMAGE_SEND_S3_QUEUE, payload);
+
+    return { status: 'queued', payload };
   }
 
   @Get('view')

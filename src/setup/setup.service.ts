@@ -49,8 +49,6 @@ export class SetupService {
       slug = convertSlug(setup.name);
     }
 
-    console.log(slug);
-    console.log(body.nameFull);
     const setupUpdateBody: SetupResponseDto = {
       ...setup,
       ...body,

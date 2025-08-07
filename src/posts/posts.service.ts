@@ -49,8 +49,6 @@ export class PostsService {
       url: upload.url,
     };
 
-    console.log(uploadResult);
-
     const updatePost = await this.prisma.post.update({
       where: {
         id: postId,

@@ -1,6 +1,6 @@
 import { AwsService } from '@/aws/aws.service';
 import { PrismaService } from '@/database/prisma.service';
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import * as sharp from 'sharp';
 import * as path from 'path';
 
@@ -9,7 +9,9 @@ import { HttpExtService } from '@/http/http-ext.service';
 import { firstValueFrom } from 'rxjs';
 import { LorenPicsumDto } from './lorem-picsum.dto';
 
-import { Channel } from 'amqplib';
+import { RabbitmqProducerService } from '@/rabbitmq/rabbitmq-producer.service';
+import { convertSlug } from '@/utils/slug.util';
+import { Readable } from 'stream';
 
 export interface UploadOutput {
   name: string;
@@ -24,17 +26,22 @@ export class UploadService {
   private width = 1080;
   private height = 1920;
   private spacingBetweenLines = 40;
+  private logger: Logger = new Logger(UploadService.name);
 
   constructor(
     private readonly awsS3Service: AwsService,
     private readonly prisma: PrismaService,
     private readonly httpExtService: HttpExtService,
-    @Inject('RABBITMQ_CHANNEL') private readonly channel: Channel,
+    private readonly rabbitmqProducerService: RabbitmqProducerService,
   ) {}
 
   sendToQueue(queue: string, data: any) {
-    this.channel.sendToQueue(queue, Buffer.from(JSON.stringify(data)), {
-      persistent: true,
+    this.rabbitmqProducerService.emit(queue, {
+      title: data.title,
+      nameImage: data.nameImage,
+      imagePicsumId: data.imagePicsumId,
+      fill: data.fill,
+      fillFont: data.fillFont,
     });
   }
 
@@ -53,34 +60,74 @@ export class UploadService {
     };
   }
 
+  async uploadImageS3(imageGenerateBuffer: Buffer, title: string) {
+    console.log('Uploading image to S3...');
+    console.log(imageGenerateBuffer);
+
+    const titleSlugImage = convertSlug(
+      title
+        .split('\n')
+        .flatMap((line) => line.split(' '))
+        .join(' '),
+    );
+
+    const simulatedFile: Express.Multer.File = {
+      fieldname: 'file',
+      originalname: `${titleSlugImage}.png`,
+      encoding: '7bit',
+      mimetype: 'image/png',
+      size: imageGenerateBuffer.length,
+      buffer: imageGenerateBuffer,
+      stream: Readable.from(imageGenerateBuffer),
+      destination: '',
+      filename: '',
+      path: '',
+    };
+
+    const uploadResult =
+      await this.awsS3Service.uploadFileGenerate(simulatedFile);
+
+    console.log('Title Slug Image:', uploadResult);
+  }
+
   async generateImage(
     title: string,
     nameImage: string,
     idImage = 1,
+    fill: string,
+    fillFont: string,
   ): Promise<Buffer> {
-    const imageInfo = await firstValueFrom(
-      this.httpExtService.getData<LorenPicsumDto>(idImage),
-    );
+    try {
+      const imageInfo = await firstValueFrom(
+        this.httpExtService.getData<LorenPicsumDto>(idImage),
+      );
 
-    const imageBuffer = await this.fetchImageBuffer(imageInfo.download_url);
-    const baseImagePath = this.getAssetPath('img.jpg');
+      console.log('Image Info:', imageInfo);
+      this.logger.log(
+        `Generating image with title: ${title}, name: ${nameImage}, id: ${idImage}, fill: ${fill}, fillFont: ${fillFont}`,
+      );
 
-    const logo = await this.prepareLogo(this.getImgLogo());
+      const imageBuffer = await this.fetchImageBuffer(imageInfo.download_url);
+      const baseImagePath = this.getAssetPath('img.jpg');
 
-    console.log(logo);
+      await this.prepareLogo(this.getImgLogo());
 
-    await this.saveToDisk(baseImagePath, imageBuffer);
+      await this.saveToDisk(baseImagePath, imageBuffer);
 
-    const resizedImage = await this.prepareBackground(baseImagePath);
-    const blurredImage = await this.applyBlur(resizedImage);
-    const svgOverlay = this.generateSVG(title);
+      const resizedImage = await this.prepareBackground(baseImagePath);
+      const blurredImage = await this.applyBlur(resizedImage);
+      const svgOverlay = this.generateSVG(title, fill, fillFont);
 
-    const finalImage = await this.composeImage(blurredImage, svgOverlay);
-    const outputImagePath = this.getAssetPath(`${nameImage}.png`);
+      const finalImage = await this.composeImage(blurredImage, svgOverlay);
+      const outputImagePath = this.getAssetPath(`${nameImage}.png`);
 
-    await this.saveToDisk(outputImagePath, finalImage);
+      await this.saveToDisk(outputImagePath, finalImage);
 
-    return finalImage;
+      return finalImage;
+    } catch (error) {
+      this.logger.error('Error generating image:', error);
+      throw new Error(`Failed to generate image: ${error.message}`);
+    }
   }
 
   private async fetchImageBuffer(url: string): Promise<Buffer> {
@@ -142,26 +189,34 @@ export class UploadService {
       .toBuffer();
   }
 
-  private generateSVG(text: string): string {
+  private generateSVG(text: string, fill: string, fillFont: string): string {
     const fontSize = 80;
     const paddingX = 20;
     const paddingY = 20;
     const borderRadius = 16;
     const maxLineWidth = 20;
 
-    const words = text.split(' ');
+    const rawLines = text.split('\n');
     const lines: string[] = [];
-    let line = '';
 
-    for (const word of words) {
-      if ((line + word).length <= maxLineWidth) {
-        line += `${word} `;
-      } else {
+    for (const rawLine of rawLines) {
+      const words = rawLine.trim().split(' ');
+      let line = '';
+
+      for (const word of words) {
+        if ((line + word).length <= maxLineWidth) {
+          line += `${word} `;
+        } else {
+          lines.push(line.trim());
+          line = `${word} `;
+        }
+      }
+      if (line.trim()) {
         lines.push(line.trim());
-        line = `${word} `;
       }
     }
-    lines.push(line.trim());
+
+    console.log('Lines:', lines);
 
     const bgHeight = fontSize + paddingY * 2;
     const totalHeight =
@@ -185,7 +240,7 @@ export class UploadService {
               height="${bgHeight}" 
               rx="${borderRadius}" 
               ry="${borderRadius}" 
-              fill="black" />
+              fill="${fill}" />
             <text 
               x="50%" 
               y="${y + bgHeight / 2}" 
@@ -194,7 +249,7 @@ export class UploadService {
               font-size="${fontSize}"
               font-family="Arial, sans-serif"
               font-weight="bold"
-              fill="white">
+              fill="${fillFont}">
               ${lineText}
             </text>
           </g>

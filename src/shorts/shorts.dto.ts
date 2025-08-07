@@ -3,6 +3,8 @@ export interface ShortsRequestDTO {
   url: string;
   urlThumb: string;
   titleLn: string;
+  fill?: string;
+  fillFont?: string;
 }
 
 export interface ShortsRequestMapperDTO {
